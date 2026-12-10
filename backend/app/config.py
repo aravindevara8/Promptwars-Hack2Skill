@@ -15,6 +15,7 @@ class Settings(BaseSettings):
     google_cloud_project: str = Field(default="", alias="GOOGLE_CLOUD_PROJECT")
     google_cloud_location: str = Field(default="asia-southeast1", alias="GOOGLE_CLOUD_LOCATION")
     use_vertex_ai: bool = Field(default=True, alias="USE_VERTEX_AI")
+    gemini_api_key: str = Field(default="", alias="GEMINI_API_KEY")
     gemini_triage_model: str = Field(default="gemini-3.5-flash-lite", alias="GEMINI_TRIAGE_MODEL")
     gemini_planner_model: str = Field(default="gemini-3.8-flash", alias="GEMINI_PLANNER_MODEL")
 

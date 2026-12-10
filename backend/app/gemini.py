@@ -61,25 +61,28 @@ class GeminiService:
         self._client = client
 
     def is_configured(self) -> bool:
-        """Return True when a mocked client or Vertex AI project config is available."""
+        """Return True when a mocked client, Vertex AI project, or API key is available."""
         if self._client is not None:
             return True
-        if self.settings.use_vertex_ai:
-            return bool(self.settings.google_cloud_project)
-        return False
+        if self.settings.use_vertex_ai and self.settings.google_cloud_project:
+            return True
+        return bool(self.settings.gemini_api_key)
 
     def _get_client(self) -> Any | None:
-        """Lazily build the google-genai Vertex AI client."""
+        """Lazily build the google-genai client (Vertex AI primary, API key fallback)."""
         if self._client is not None:
             return self._client
         if not self.is_configured():
             return None
         try:
-            self._client = genai.Client(
-                vertexai=True,
-                project=self.settings.google_cloud_project,
-                location=self.settings.google_cloud_location,
-            )
+            if self.settings.use_vertex_ai and self.settings.google_cloud_project:
+                self._client = genai.Client(
+                    vertexai=True,
+                    project=self.settings.google_cloud_project,
+                    location=self.settings.google_cloud_location,
+                )
+            else:
+                self._client = genai.Client(api_key=self.settings.gemini_api_key)
             return self._client
         except Exception as exc:
             logger.warning("Gemini client init failed (%s); falling back.", type(exc).__name__)
