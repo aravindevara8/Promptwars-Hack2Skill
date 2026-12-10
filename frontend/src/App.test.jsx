@@ -1,0 +1,119 @@
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { axe } from "vitest-axe";
+import App from "./App";
+
+const MOCK_STATE = {
+  orders: [
+    {
+      id: "ord_01",
+      message: "Urgent: 35 people at Malakpet need water",
+      language: "en",
+      node: "malakpet",
+      items: { water: 35 },
+      people: 35,
+      vulnerable: true,
+      urgency: "high",
+      status: "awaiting_approval",
+      priority_score: 35,
+      duplicate_of: null,
+    },
+  ],
+  vehicles: [
+    {
+      id: "veh_01",
+      node: "kachiguda",
+      current_node: "kachiguda",
+      capacity: 80,
+      status: "idle",
+      progress_pct: 0,
+    },
+  ],
+  suppliers: [
+    {
+      id: "sup_begum",
+      name: "Begum Bazaar Relief Depot (Simulated)",
+      node: "begum_bazaar",
+      stock: { water: 120 },
+      prep_minutes: 8,
+      active: true,
+    },
+  ],
+  hazards: [],
+  plans: [
+    {
+      id: "plan_01",
+      order_id: "ord_01",
+      supplier_ids: ["sup_begum"],
+      vehicle_id: "veh_01",
+      route: ["kachiguda", "chaderghat_north", "chaderghat_south", "malakpet"],
+      previous_route: [],
+      eta_minutes: 19,
+      explanation: "Selected Begum Bazaar depot as fastest safe route.",
+      status: "awaiting_approval",
+      rejection_reason: null,
+      driver_message: "",
+      requester_message: "",
+    },
+  ],
+  graph: {
+    nodes: [
+      { id: "kachiguda", name: "Kachiguda Depot", lat: 17.388, lng: 78.497, kind: "depot", zone: "Z5" },
+      { id: "begum_bazaar", name: "Begum Bazaar Depot", lat: 17.376, lng: 78.471, kind: "supplier", zone: "Z2" },
+      { id: "chaderghat_north", name: "Chaderghat North", lat: 17.377, lng: 78.492, kind: "junction", zone: "Z3" },
+      { id: "chaderghat_south", name: "Chaderghat South", lat: 17.372, lng: 78.493, kind: "shelter", zone: "Z3" },
+      { id: "malakpet", name: "Malakpet Hospital", lat: 17.372, lng: 78.504, kind: "hospital", zone: "Z3" },
+    ],
+    edges: [
+      { id: "e39", from: "chaderghat_north", to: "chaderghat_south", travel_minutes: 3, distance_km: 0.8, zone: "Z3", label: "Chaderghat Bridge" },
+      { id: "e40", from: "chaderghat_north", to: "kachiguda", travel_minutes: 4, distance_km: 1.5, zone: "Z5", label: "Chaderghat-Kachiguda" },
+      { id: "e42", from: "chaderghat_south", to: "malakpet", travel_minutes: 4, distance_km: 1.3, zone: "Z3", label: "Chaderghat-Malakpet" },
+    ],
+  },
+  ai_disabled: false,
+};
+
+describe("ReRoute UI accessibility and navigation", () => {
+  beforeEach(() => {
+    window.fetch = vi.fn((url) => {
+      if (url.includes("/api/state")) {
+        return Promise.resolve({ ok: true, json: () => Promise.resolve(MOCK_STATE) });
+      }
+      if (url.includes("/api/events")) {
+        return Promise.resolve({
+          ok: true,
+          json: () => Promise.resolve({ events: [{ time: "2026-12-10T06:00:00Z", agent: "System", action: "demo_seeded", detail: "Seeded demo" }] }),
+        });
+      }
+      if (url.includes("/api/weather")) {
+        return Promise.resolve({
+          ok: true,
+          json: () => Promise.resolve({ temperature_c: 27, precipitation_mm: 5, river_discharge_m3s: 95, flood_risk: "elevated", source: "open-meteo" }),
+        });
+      }
+      return Promise.resolve({
+        ok: true,
+        json: () => Promise.resolve({ maxRequestChars: 600 }),
+      });
+    });
+  });
+
+  it("renders dashboard with zero axe accessibility violations", async () => {
+    const { container } = render(<App />);
+    await waitFor(() => expect(screen.getByText(/plan_01/i)).toBeTruthy());
+    const results = await axe(container);
+    expect(results.violations).toHaveLength(0);
+  });
+
+  it("navigates to Privacy Policy and Terms cleanly with zero axe violations", async () => {
+    const { container } = render(<App />);
+    await waitFor(() => expect(screen.getByText(/plan_01/i)).toBeTruthy());
+
+    fireEvent.click(screen.getByRole("button", { name: "Privacy Policy" }));
+    expect(screen.getByRole("heading", { name: "Privacy Policy" })).toBeTruthy();
+    expect((await axe(container)).violations).toHaveLength(0);
+
+    fireEvent.click(screen.getByRole("button", { name: "Terms" }));
+    expect(screen.getByRole("heading", { name: "Terms and Conditions" })).toBeTruthy();
+    expect((await axe(container)).violations).toHaveLength(0);
+  });
+});

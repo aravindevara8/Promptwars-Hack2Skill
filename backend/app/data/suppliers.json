@@ -1,0 +1,72 @@
+[
+  {
+    "id": "sup_begum",
+    "name": "Begum Bazaar Relief Depot (Simulated)",
+    "node": "begum_bazaar",
+    "stock": {
+      "water": 120,
+      "food": 80,
+      "medical": 45,
+      "blankets": 60
+    },
+    "prep_minutes": 8,
+    "active": true,
+    "simulated": true
+  },
+  {
+    "id": "sup_gudimalkapur",
+    "name": "Gudimalkapur Central Store (Simulated)",
+    "node": "gudimalkapur",
+    "stock": {
+      "water": 160,
+      "food": 120,
+      "medical": 30,
+      "blankets": 90
+    },
+    "prep_minutes": 10,
+    "active": true,
+    "simulated": true
+  },
+  {
+    "id": "sup_uppal",
+    "name": "Uppal East Logistics Hub (Simulated)",
+    "node": "uppal",
+    "stock": {
+      "water": 200,
+      "food": 150,
+      "medical": 70,
+      "blankets": 110
+    },
+    "prep_minutes": 12,
+    "active": true,
+    "simulated": true
+  },
+  {
+    "id": "sup_secunderabad",
+    "name": "Secunderabad North Depot (Simulated)",
+    "node": "secunderabad",
+    "stock": {
+      "water": 180,
+      "food": 140,
+      "medical": 85,
+      "blankets": 100
+    },
+    "prep_minutes": 14,
+    "active": true,
+    "simulated": true
+  },
+  {
+    "id": "sup_rajendranagar",
+    "name": "Rajendranagar South Hub (Simulated)",
+    "node": "rajendranagar",
+    "stock": {
+      "water": 150,
+      "food": 110,
+      "medical": 40,
+      "blankets": 80
+    },
+    "prep_minutes": 11,
+    "active": true,
+    "simulated": true
+  }
+]

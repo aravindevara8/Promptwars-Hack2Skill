@@ -1,0 +1,38 @@
+[
+  {
+    "id": "veh_01",
+    "node": "kachiguda",
+    "capacity": 80,
+    "status": "idle",
+    "route": [],
+    "departed_at": null,
+    "simulated": true
+  },
+  {
+    "id": "veh_02",
+    "node": "banjara_hills",
+    "capacity": 120,
+    "status": "idle",
+    "route": [],
+    "departed_at": null,
+    "simulated": true
+  },
+  {
+    "id": "veh_03",
+    "node": "lb_nagar",
+    "capacity": 150,
+    "status": "idle",
+    "route": [],
+    "departed_at": null,
+    "simulated": true
+  },
+  {
+    "id": "veh_04",
+    "node": "begum_bazaar",
+    "capacity": 60,
+    "status": "idle",
+    "route": [],
+    "departed_at": null,
+    "simulated": true
+  }
+]
