@@ -121,7 +121,7 @@ describe("Flood Disaster Management UI accessibility and interactions", () => {
 
   it("renders dashboard with zero axe accessibility violations", async () => {
     const { container } = render(<App />);
-    await waitFor(() => expect(screen.getByText(/plan_01/i)).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("Why This Plan (plan_01)")).toBeTruthy());
     const results = await axe.run(container, AXE_OPTIONS);
     expect(results.violations).toEqual([]);
   });
@@ -143,7 +143,7 @@ describe("Flood Disaster Management UI accessibility and interactions", () => {
 
   it("navigates to Privacy Policy and Terms cleanly with zero axe violations", async () => {
     const { container } = render(<App />);
-    await waitFor(() => expect(screen.getByText(/plan_01/i)).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("Why This Plan (plan_01)")).toBeTruthy());
 
     fireEvent.click(screen.getByRole("button", { name: "Privacy Policy" }));
     expect(screen.getByRole("heading", { name: "Privacy Policy" })).toBeTruthy();
