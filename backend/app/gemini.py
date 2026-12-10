@@ -57,6 +57,7 @@ class GeminiService:
     """Thin wrapper around google-genai configured for Vertex AI."""
 
     def __init__(self, settings: Settings, client: Any | None = None) -> None:
+        """Initialize Gemini wrapper with runtime settings and optional test client."""
         self.settings = settings
         self._client = client
 

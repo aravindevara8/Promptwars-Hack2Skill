@@ -1,40 +1,29 @@
 import { useRef, useState } from "react";
+import MapTextMirror from "./MapTextMirror";
+import {
+  MAP_HEIGHT,
+  MAP_WIDTH,
+  MAX_ZOOM,
+  MIN_ZOOM,
+  MUSI_RIVER_COORDS,
+  ZOOM_STEP,
+  buildRoutePairs,
+  clampPan,
+  projectCoord,
+} from "../utils/mapGeometry";
 
-const LAT_MIN = 17.32;
-const LAT_MAX = 17.455;
-const LNG_MIN = 78.32;
-const LNG_MAX = 78.57;
-const WIDTH = 760;
-const HEIGHT = 400;
-const PAD = 28;
-const MIN_ZOOM = 1;
-const MAX_ZOOM = 3;
-const ZOOM_STEP = 0.25;
-
-function project(lat, lng) {
-  const x = PAD + ((lng - LNG_MIN) / (LNG_MAX - LNG_MIN)) * (WIDTH - PAD * 2);
-  const y = HEIGHT - PAD - ((lat - LAT_MIN) / (LAT_MAX - LAT_MIN)) * (HEIGHT - PAD * 2);
-  return { x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10 };
-}
-
-function buildRoutePairs(route) {
-  const pairs = new Set();
-  for (let i = 0; i < route.length - 1; i += 1) {
-    pairs.add(`${route[i]}|${route[i + 1]}`);
-    pairs.add(`${route[i + 1]}|${route[i]}`);
+function edgeStyle(edge, blockedSet, activeRoutePairs, prevRoutePairs) {
+  if (blockedSet.has(edge.id)) {
+    return { stroke: "#C6601F", strokeWidth: 2.5, dash: "5 3" };
   }
-  return pairs;
-}
-
-function clampPan(pan, nextZoom) {
-  const vw = WIDTH / nextZoom;
-  const vh = HEIGHT / nextZoom;
-  const maxX = Math.max(0, WIDTH - vw);
-  const maxY = Math.max(0, HEIGHT - vh);
-  return {
-    x: Math.min(maxX, Math.max(0, pan.x)),
-    y: Math.min(maxY, Math.max(0, pan.y)),
-  };
+  const key = `${edge.from}|${edge.to}`;
+  if (activeRoutePairs.has(key)) {
+    return { stroke: "#0F3D3E", strokeWidth: 3.5, dash: undefined };
+  }
+  if (prevRoutePairs.has(key)) {
+    return { stroke: "#7FB3B8", strokeWidth: 2.2, dash: "4 4" };
+  }
+  return { stroke: "#c8d0ce", strokeWidth: 1.5, dash: undefined };
 }
 
 export default function MusiMap({ graph, hazards, activePlan, vehicles, suppliers }) {
@@ -46,49 +35,27 @@ export default function MusiMap({ graph, hazards, activePlan, vehicles, supplier
   const nodes = graph?.nodes || [];
   const edges = graph?.edges || [];
   const nodeById = Object.fromEntries(nodes.map((n) => [n.id, n]));
-
-  const blockedSet = new Set();
-  for (const h of hazards || []) {
-    for (const eid of h.blocked_edges || []) {
-      blockedSet.add(eid);
-    }
-  }
-
+  const blockedSet = new Set((hazards || []).flatMap((h) => h.blocked_edges || []));
   const activeRoutePairs = buildRoutePairs(activePlan?.route || []);
   const prevRoutePairs = buildRoutePairs(activePlan?.previous_route || []);
-
-  // Simplified Musi River path (West Gandipet -> Puranapul -> Nayapul -> Chaderghat -> Nagole)
-  const riverCoords = [
-    [17.386, 78.329],
-    [17.377, 78.414],
-    [17.367, 78.458],
-    [17.371, 78.477],
-    [17.374, 78.493],
-    [17.373, 78.517],
-    [17.377, 78.557],
-  ];
-  const riverPoints = riverCoords
-    .map(([lat, lng]) => {
-      const p = project(lat, lng);
-      return `${p.x},${p.y}`;
-    })
-    .join(" ");
+  const riverPoints = MUSI_RIVER_COORDS.map(([lat, lng]) => {
+    const p = projectCoord(lat, lng);
+    return `${p.x},${p.y}`;
+  }).join(" ");
 
   function applyZoom(targetZoom) {
     const clamped = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Math.round(targetZoom * 100) / 100));
-    const prevW = WIDTH / zoom;
-    const prevH = HEIGHT / zoom;
-    const nextW = WIDTH / clamped;
-    const nextH = HEIGHT / clamped;
-    const centerX = pan.x + prevW / 2;
-    const centerY = pan.y + prevH / 2;
+    const prevW = MAP_WIDTH / zoom;
+    const prevH = MAP_HEIGHT / zoom;
+    const nextW = MAP_WIDTH / clamped;
+    const nextH = MAP_HEIGHT / clamped;
     setZoom(clamped);
-    setPan(clampPan({ x: centerX - nextW / 2, y: centerY - nextH / 2 }, clamped));
-  }
-
-  function handleResetZoom() {
-    setZoom(1);
-    setPan({ x: 0, y: 0 });
+    setPan(
+      clampPan(
+        { x: pan.x + prevW / 2 - nextW / 2, y: pan.y + prevH / 2 - nextH / 2 },
+        clamped
+      )
+    );
   }
 
   function handlePointerDown(event) {
@@ -98,18 +65,16 @@ export default function MusiMap({ graph, hazards, activePlan, vehicles, supplier
       clientX: event.clientX,
       clientY: event.clientY,
       startPan: pan,
-      rectWidth: event.currentTarget.getBoundingClientRect().width || WIDTH,
-      rectHeight: event.currentTarget.getBoundingClientRect().height || HEIGHT,
+      rectWidth: event.currentTarget.getBoundingClientRect().width || MAP_WIDTH,
+      rectHeight: event.currentTarget.getBoundingClientRect().height || MAP_HEIGHT,
     };
   }
 
   function handlePointerMove(event) {
     if (!dragging || !dragOriginRef.current) return;
     const { clientX, clientY, startPan, rectWidth, rectHeight } = dragOriginRef.current;
-    const vw = WIDTH / zoom;
-    const vh = HEIGHT / zoom;
-    const dx = ((event.clientX - clientX) / rectWidth) * vw;
-    const dy = ((event.clientY - clientY) / rectHeight) * vh;
+    const dx = ((event.clientX - clientX) / rectWidth) * (MAP_WIDTH / zoom);
+    const dy = ((event.clientY - clientY) / rectHeight) * (MAP_HEIGHT / zoom);
     setPan(clampPan({ x: startPan.x - dx, y: startPan.y - dy }, zoom));
   }
 
@@ -120,12 +85,8 @@ export default function MusiMap({ graph, hazards, activePlan, vehicles, supplier
 
   function handleWheel(event) {
     event.preventDefault();
-    const delta = event.deltaY < 0 ? ZOOM_STEP : -ZOOM_STEP;
-    applyZoom(zoom + delta);
+    applyZoom(zoom + (event.deltaY < 0 ? ZOOM_STEP : -ZOOM_STEP));
   }
-
-  const vw = WIDTH / zoom;
-  const vh = HEIGHT / zoom;
 
   return (
     <section className="panel" aria-labelledby="map-heading">
@@ -137,6 +98,7 @@ export default function MusiMap({ graph, hazards, activePlan, vehicles, supplier
               type="button"
               className="btn-secondary btn-compact"
               aria-label="Zoom out map"
+              title="Zoom out map"
               disabled={zoom <= MIN_ZOOM}
               onClick={() => applyZoom(zoom - ZOOM_STEP)}
             >
@@ -149,6 +111,7 @@ export default function MusiMap({ graph, hazards, activePlan, vehicles, supplier
               type="button"
               className="btn-secondary btn-compact"
               aria-label="Zoom in map"
+              title="Zoom in map"
               disabled={zoom >= MAX_ZOOM}
               onClick={() => applyZoom(zoom + ZOOM_STEP)}
             >
@@ -158,8 +121,12 @@ export default function MusiMap({ graph, hazards, activePlan, vehicles, supplier
               type="button"
               className="btn-secondary btn-compact"
               aria-label="Reset map zoom"
+              title="Reset map zoom"
               disabled={zoom === 1 && pan.x === 0 && pan.y === 0}
-              onClick={handleResetZoom}
+              onClick={() => {
+                setZoom(1);
+                setPan({ x: 0, y: 0 });
+              }}
             >
               Reset
             </button>
@@ -181,12 +148,17 @@ export default function MusiMap({ graph, hazards, activePlan, vehicles, supplier
         onWheel={handleWheel}
       >
         <svg
-          viewBox={`${pan.x} ${pan.y} ${vw} ${vh}`}
+          viewBox={`${pan.x} ${pan.y} ${MAP_WIDTH / zoom} ${MAP_HEIGHT / zoom}`}
           role="img"
-          aria-label="Example network map based on Hyderabad Musi River road geometry with active flood zones, suppliers, vehicles, and safe delivery routes"
+          aria-labelledby="map-svg-title map-svg-desc"
           className="musi-svg"
         >
-          <rect x="0" y="0" width={WIDTH} height={HEIGHT} fill="#faf7f2" />
+          <title id="map-svg-title">Hyderabad Musi Flood Network Map</title>
+          <desc id="map-svg-desc">
+            Interactive vector graph of simulated shelters, hospitals, suppliers, vehicles, and
+            flooded segments along the Musi River corridor.
+          </desc>
+          <rect x="0" y="0" width={MAP_WIDTH} height={MAP_HEIGHT} fill="#faf7f2" />
           <polyline
             points={riverPoints}
             fill="none"
@@ -200,7 +172,7 @@ export default function MusiMap({ graph, hazards, activePlan, vehicles, supplier
             if (!hazard.polygon || hazard.polygon.length < 3) return null;
             const pts = hazard.polygon
               .map(([lat, lng]) => {
-                const p = project(lat, lng);
+                const p = projectCoord(lat, lng);
                 return `${p.x},${p.y}`;
               })
               .join(" ");
@@ -221,29 +193,9 @@ export default function MusiMap({ graph, hazards, activePlan, vehicles, supplier
             const from = nodeById[edge.from];
             const to = nodeById[edge.to];
             if (!from || !to) return null;
-            const p1 = project(from.lat, from.lng);
-            const p2 = project(to.lat, to.lng);
-            const isBlocked = blockedSet.has(edge.id);
-            const key = `${edge.from}|${edge.to}`;
-            const isActiveRoute = activeRoutePairs.has(key);
-            const isPrevRoute = !isActiveRoute && prevRoutePairs.has(key);
-
-            let stroke = "#c8d0ce";
-            let strokeWidth = 1.5;
-            let dash;
-            if (isBlocked) {
-              stroke = "#C6601F";
-              strokeWidth = 2.5;
-              dash = "5 3";
-            } else if (isActiveRoute) {
-              stroke = "#0F3D3E";
-              strokeWidth = 3.5;
-            } else if (isPrevRoute) {
-              stroke = "#7FB3B8";
-              strokeWidth = 2.2;
-              dash = "4 4";
-            }
-
+            const p1 = projectCoord(from.lat, from.lng);
+            const p2 = projectCoord(to.lat, to.lng);
+            const style = edgeStyle(edge, blockedSet, activeRoutePairs, prevRoutePairs);
             return (
               <line
                 key={edge.id}
@@ -251,23 +203,21 @@ export default function MusiMap({ graph, hazards, activePlan, vehicles, supplier
                 y1={p1.y}
                 x2={p2.x}
                 y2={p2.y}
-                stroke={stroke}
-                strokeWidth={strokeWidth}
-                strokeDasharray={dash}
+                stroke={style.stroke}
+                strokeWidth={style.strokeWidth}
+                strokeDasharray={style.dash}
               />
             );
           })}
 
           {nodes.map((node) => {
-            const p = project(node.lat, node.lng);
+            const p = projectCoord(node.lat, node.lng);
             const isDestination = activePlan?.route?.[activePlan.route.length - 1] === node.id;
-            const isSupplier = node.kind === "supplier";
             const supObj = suppliers?.find((s) => s.node === node.id);
             const isCut = supObj && !supObj.active;
-
             return (
               <g key={node.id} transform={`translate(${p.x}, ${p.y})`}>
-                {isSupplier ? (
+                {node.kind === "supplier" ? (
                   <polygon
                     points="0,-6 6,5 -6,5"
                     fill={isCut ? "#9ca3af" : "#2E6F73"}
@@ -302,10 +252,9 @@ export default function MusiMap({ graph, hazards, activePlan, vehicles, supplier
           })}
 
           {(vehicles || []).map((veh) => {
-            const currId = veh.current_node || veh.node;
-            const node = nodeById[currId];
+            const node = nodeById[veh.current_node || veh.node];
             if (!node) return null;
-            const p = project(node.lat, node.lng);
+            const p = projectCoord(node.lat, node.lng);
             return (
               <g key={veh.id} transform={`translate(${p.x}, ${p.y - 11})`}>
                 <rect
@@ -325,43 +274,13 @@ export default function MusiMap({ graph, hazards, activePlan, vehicles, supplier
         </svg>
       </div>
 
-      <div className="map-text-mirror" aria-label="Text summary of map state">
-        <h3>Map Text Mirror (Accessible Equivalent)</h3>
-        <div className="mirror-grid">
-          <div>
-            <h4>Active Flood Hazards ({hazards?.length || 0})</h4>
-            {hazards && hazards.length > 0 ? (
-              <ul className="compact-list">
-                {hazards.map((h) => (
-                  <li key={h.id} className="hazard-text">
-                    Zone {h.zone} ({h.severity}): {h.blocked_edges.length} blocked edge(s), source: {h.source} (simulated)
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="muted">No active flood zones. All 70 road segments passable.</p>
-            )}
-          </div>
-          <div>
-            <h4>Selected Route</h4>
-            {activePlan && activePlan.route.length > 0 ? (
-              <p>
-                <strong>{activePlan.id}</strong>: {activePlan.route.join(" -> ")} ({activePlan.eta_minutes} min)
-              </p>
-            ) : (
-              <p className="muted">Select or submit an order to inspect its safe route.</p>
-            )}
-            <h4>Map Entities ({nodes.length} nodes)</h4>
-            <p className="muted">
-              Suppliers active: {(suppliers || []).filter((s) => s.active).length}/
-              {(suppliers || []).length}. Vehicles:{" "}
-              {(vehicles || [])
-                .map((v) => `${v.id} at ${v.current_node || v.node} (${v.status})`)
-                .join("; ")}.
-            </p>
-          </div>
-        </div>
-      </div>
+      <MapTextMirror
+        hazards={hazards}
+        activePlan={activePlan}
+        nodes={nodes}
+        suppliers={suppliers}
+        vehicles={vehicles}
+      />
     </section>
   );
 }

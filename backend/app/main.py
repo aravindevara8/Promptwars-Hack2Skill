@@ -2,9 +2,12 @@
 
 import time
 from collections import defaultdict, deque
+from collections.abc import Awaitable, Callable
 from pathlib import Path
+from typing import Annotated
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi import Path as ApiPath
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -22,15 +25,17 @@ store = MemoryStore(
 )
 orchestrator = IncidentOrchestrator(store=store, settings=settings)
 
-app = FastAPI(title=settings.app_name, version="0.3.0")
+app = FastAPI(title=settings.app_name, version="0.4.0")
 
 FRONTEND_DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"
+EntityId = Annotated[str, ApiPath(pattern=r"^[a-zA-Z0-9_-]{1,64}$")]
 
 
 class SlidingWindowRateLimiter:
     """Simple per-IP sliding-window rate limiter for public API protection."""
 
     def __init__(self, max_requests: int, window_seconds: int = 60) -> None:
+        """Configure maximum request quota per sliding window."""
         self.max_requests = max_requests
         self.window_seconds = window_seconds
         self._hits: dict[str, deque[float]] = defaultdict(deque)
@@ -56,7 +61,10 @@ rate_limiter = SlidingWindowRateLimiter(max_requests=settings.rate_limit_per_min
 
 
 @app.middleware("http")
-async def security_and_rate_limit_middleware(request: Request, call_next):
+async def security_and_rate_limit_middleware(
+    request: Request,
+    call_next: Callable[[Request], Awaitable[Response]],
+) -> Response:
     """Apply IP rate limiting on /api/* and attach HTTP security headers."""
     if request.url.path.startswith("/api/"):
         forwarded = request.headers.get("x-forwarded-for", "").split(",")[0].strip()
@@ -73,6 +81,9 @@ async def security_and_rate_limit_middleware(request: Request, call_next):
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
     response.headers["Permissions-Policy"] = "geolocation=(), microphone=(), camera=()"
+    response.headers["X-Permitted-Cross-Domain-Policies"] = "none"
+    if request.url.path.startswith("/api/"):
+        response.headers["Cache-Control"] = "no-store"
     response.headers["Content-Security-Policy"] = (
         "default-src 'self'; "
         "img-src 'self' data:; "
@@ -94,7 +105,7 @@ class AiToggleInput(BaseModel):
 class RejectPlanInput(BaseModel):
     """Optional rejection reason supplied by human coordinator."""
 
-    reason: str = Field(default="Rejected by human coordinator", max_length=300)
+    reason: str = Field(default="Rejected by human coordinator", min_length=3, max_length=300)
 
 
 @app.get("/health")
@@ -167,7 +178,7 @@ def add_hazard(payload: HazardInput) -> dict[str, object]:
     hazard, affected_orders = orchestrator.add_hazard(
         zone=payload.zone,
         severity=payload.severity,
-        label=payload.label,
+        label=payload.label.strip(),
     )
     return {
         "hazard": hazard.model_dump(),
@@ -177,7 +188,7 @@ def add_hazard(payload: HazardInput) -> dict[str, object]:
 
 
 @app.post("/api/suppliers/{supplier_id}/cutoff")
-def toggle_supplier_cutoff(supplier_id: str) -> dict[str, object]:
+def toggle_supplier_cutoff(supplier_id: EntityId) -> dict[str, object]:
     """Cut off or restore a simulated regional supplier and re-plan affected orders."""
     try:
         supplier, affected_orders = orchestrator.toggle_supplier_cutoff(supplier_id)
@@ -191,7 +202,7 @@ def toggle_supplier_cutoff(supplier_id: str) -> dict[str, object]:
 
 
 @app.post("/api/plans/{plan_id}/approve")
-def approve_plan(plan_id: str) -> dict[str, object]:
+def approve_plan(plan_id: EntityId) -> dict[str, object]:
     """Approve a pending plan and dispatch the assigned vehicle."""
     try:
         plan = orchestrator.approve_plan(plan_id)
@@ -203,9 +214,9 @@ def approve_plan(plan_id: str) -> dict[str, object]:
 
 
 @app.post("/api/plans/{plan_id}/reject")
-def reject_plan(plan_id: str, payload: RejectPlanInput | None = None) -> dict[str, object]:
+def reject_plan(plan_id: EntityId, payload: RejectPlanInput | None = None) -> dict[str, object]:
     """Reject a pending plan and release reserved stock."""
-    reason = payload.reason if payload else "Rejected by human coordinator"
+    reason = payload.reason.strip() if payload else "Rejected by human coordinator"
     try:
         plan = orchestrator.reject_plan(plan_id, reason=reason)
     except KeyError as exc:
@@ -226,7 +237,7 @@ if FRONTEND_DIST.exists() and (FRONTEND_DIST / "assets").exists():
 
 
 @app.get("/favicon.svg")
-def serve_favicon():
+def serve_favicon() -> FileResponse:
     """Serve application SVG favicon when built."""
     fav = FRONTEND_DIST / "favicon.svg"
     if fav.exists():
@@ -238,7 +249,7 @@ def serve_favicon():
 
 
 @app.get("/")
-def serve_root():
+def serve_root() -> Response:
     """Serve built React index.html when present, or a clean fallback page."""
     index_file = FRONTEND_DIST / "index.html"
     if index_file.exists():

@@ -55,6 +55,14 @@ const MOCK_STATE = {
       requester_message: "",
     },
   ],
+  events: [
+    {
+      time: "2026-12-10T06:00:00Z",
+      agent: "System",
+      action: "demo_seeded",
+      detail: "Seeded demo",
+    },
+  ],
   graph: {
     nodes: [
       { id: "kachiguda", name: "Kachiguda Depot", lat: 17.388, lng: 78.497, kind: "depot", zone: "Z5" },
@@ -72,22 +80,23 @@ const MOCK_STATE = {
   ai_disabled: false,
 };
 
-describe("ReRoute UI accessibility and navigation", () => {
+describe("Flood Disaster Management UI accessibility and interactions", () => {
   beforeEach(() => {
     window.fetch = vi.fn((url) => {
       if (url.includes("/api/state")) {
         return Promise.resolve({ ok: true, json: () => Promise.resolve(MOCK_STATE) });
       }
-      if (url.includes("/api/events")) {
-        return Promise.resolve({
-          ok: true,
-          json: () => Promise.resolve({ events: [{ time: "2026-12-10T06:00:00Z", agent: "System", action: "demo_seeded", detail: "Seeded demo" }] }),
-        });
-      }
       if (url.includes("/api/weather")) {
         return Promise.resolve({
           ok: true,
-          json: () => Promise.resolve({ temperature_c: 27, precipitation_mm: 5, river_discharge_m3s: 95, flood_risk: "elevated", source: "open-meteo" }),
+          json: () =>
+            Promise.resolve({
+              temperature_c: 27,
+              precipitation_mm: 5,
+              river_discharge_m3s: 95,
+              flood_risk: "elevated",
+              source: "open-meteo",
+            }),
         });
       }
       return Promise.resolve({
@@ -102,6 +111,21 @@ describe("ReRoute UI accessibility and navigation", () => {
     await waitFor(() => expect(screen.getByText(/plan_01/i)).toBeTruthy());
     const results = await axe(container);
     expect(results.violations).toHaveLength(0);
+  });
+
+  it("supports map zoom in, zoom out, and reset controls", async () => {
+    render(<App />);
+    await waitFor(() => expect(screen.getByText("100%")).toBeTruthy());
+
+    fireEvent.click(screen.getByRole("button", { name: "Zoom in map" }));
+    expect(screen.getByText("125%")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Zoom out map" }));
+    expect(screen.getByText("100%")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Zoom in map" }));
+    fireEvent.click(screen.getByRole("button", { name: "Reset map zoom" }));
+    expect(screen.getByText("100%")).toBeTruthy();
   });
 
   it("navigates to Privacy Policy and Terms cleanly with zero axe violations", async () => {

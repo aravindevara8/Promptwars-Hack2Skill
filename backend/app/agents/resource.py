@@ -82,42 +82,23 @@ def allocate_resources(
 ) -> AllocationResult:
     """Select fastest safe supplier (or split suppliers) and an idle vehicle for an order."""
     blocked = blocked_edges or set()
-    needed_items = {k: v for k, v in order.items.items() if v > 0}
-    if not needed_items:
-        needed_items = {"water": 10}
+    needed_items = {k: v for k, v in order.items.items() if v > 0} or {"water": 10}
     required_capacity = total_order_units(needed_items)
 
-    eligible_vehicles = [
-        v for v in vehicles if v.status == "idle" and v.capacity >= required_capacity
-    ]
-    if not eligible_vehicles:
+    if not any(v.status == "idle" and v.capacity >= required_capacity for v in vehicles):
         return AllocationResult(
             found=False,
             reason=f"No idle vehicle with capacity >= {required_capacity}",
         )
 
     single = _try_single_supplier(
-        order.node,
-        needed_items,
-        required_capacity,
-        suppliers,
-        vehicles,
-        nodes,
-        edges,
-        blocked,
+        order.node, needed_items, required_capacity, suppliers, vehicles, nodes, edges, blocked
     )
     if single is not None:
         return single
 
     return _try_split_suppliers(
-        order.node,
-        needed_items,
-        required_capacity,
-        suppliers,
-        vehicles,
-        nodes,
-        edges,
-        blocked,
+        order.node, needed_items, required_capacity, suppliers, vehicles, nodes, edges, blocked
     )
 
 
@@ -132,7 +113,7 @@ def _try_single_supplier(
     blocked: set[str],
 ) -> AllocationResult | None:
     """Find best single supplier with stock, safe route, and reachable idle vehicle."""
-    ranked: list[tuple[int, int, str, Supplier, Vehicle, list[str], int]] = []
+    ranked: list[tuple[int, int, str, Supplier, Vehicle, list[str]]] = []
     for supplier in list_active_suppliers(suppliers):
         if not _has_full_stock(supplier, needed_items):
             continue
@@ -148,12 +129,12 @@ def _try_single_supplier(
         path, travel_minutes = _combine_routes([veh_to_sup, sup_to_dest])
         primary_score = supplier.prep_minutes + sup_to_dest.travel_minutes
         total_eta = supplier.prep_minutes + travel_minutes
-        ranked.append((primary_score, total_eta, supplier.id, supplier, vehicle, path, total_eta))
+        ranked.append((primary_score, total_eta, supplier.id, supplier, vehicle, path))
 
     if not ranked:
         return None
     ranked.sort(key=lambda item: (item[0], item[1], item[2]))
-    _, _, _, chosen_sup, chosen_veh, full_path, total_eta = ranked[0]
+    _, total_eta, _, chosen_sup, chosen_veh, full_path = ranked[0]
     return AllocationResult(
         found=True,
         supplier_ids=[chosen_sup.id],
@@ -161,8 +142,66 @@ def _try_single_supplier(
         vehicle_id=chosen_veh.id,
         route=full_path,
         eta_minutes=total_eta,
-        split_order=False,
     )
+
+
+def _collect_split_suppliers(
+    dest_node: str,
+    needed_items: dict[str, int],
+    suppliers: list[Supplier],
+    nodes: dict[str, GraphNode],
+    edges: list[GraphEdge],
+    blocked: set[str],
+) -> tuple[list[Supplier], dict[str, dict[str, int]], bool]:
+    """Greedily collect stock across fastest reachable suppliers."""
+    remaining = dict(needed_items)
+    reachable: list[tuple[int, Supplier]] = []
+    for supplier in list_active_suppliers(suppliers):
+        leg = find_safe_route(supplier.node, dest_node, nodes, edges, blocked)
+        if leg.found:
+            reachable.append((supplier.prep_minutes + leg.travel_minutes, supplier))
+    reachable.sort(key=lambda item: (item[0], item[1].id))
+
+    chosen: list[Supplier] = []
+    reserved: dict[str, dict[str, int]] = {}
+    for _, supplier in reachable:
+        taken: dict[str, int] = {}
+        for item, qty in list(remaining.items()):
+            if qty > 0 and supplier.stock.get(item, 0) > 0:
+                take = min(supplier.stock[item], qty)
+                taken[item] = take
+                remaining[item] -= take
+        if taken:
+            chosen.append(supplier)
+            reserved[supplier.id] = taken
+        if all(qty <= 0 for qty in remaining.values()):
+            return chosen, reserved, True
+    return chosen, reserved, False
+
+
+def _build_split_route(
+    chosen_suppliers: list[Supplier],
+    dest_node: str,
+    veh_leg: RouteResult,
+    nodes: dict[str, GraphNode],
+    edges: list[GraphEdge],
+    blocked: set[str],
+) -> tuple[list[str], int] | None:
+    """Connect vehicle -> split suppliers -> destination using safe graph legs."""
+    legs: list[RouteResult] = [veh_leg]
+    for idx in range(len(chosen_suppliers) - 1):
+        hop = find_safe_route(
+            chosen_suppliers[idx].node, chosen_suppliers[idx + 1].node, nodes, edges, blocked
+        )
+        if not hop.found:
+            return None
+        legs.append(hop)
+
+    final_leg = find_safe_route(chosen_suppliers[-1].node, dest_node, nodes, edges, blocked)
+    if not final_leg.found:
+        return None
+    legs.append(final_leg)
+    return _combine_routes(legs)
 
 
 def _try_split_suppliers(
@@ -176,75 +215,37 @@ def _try_split_suppliers(
     blocked: set[str],
 ) -> AllocationResult:
     """Split order across fastest reachable suppliers when one supplier lacks full stock."""
-    remaining = dict(needed_items)
-    reachable: list[tuple[int, Supplier, RouteResult]] = []
-    for supplier in list_active_suppliers(suppliers):
-        leg = find_safe_route(supplier.node, dest_node, nodes, edges, blocked)
-        if leg.found:
-            reachable.append((supplier.prep_minutes + leg.travel_minutes, supplier, leg))
-    reachable.sort(key=lambda item: (item[0], item[1].id))
-
-    chosen_suppliers: list[Supplier] = []
-    reserved: dict[str, dict[str, int]] = {}
-    for _, supplier, _ in reachable:
-        taken: dict[str, int] = {}
-        for item, qty in list(remaining.items()):
-            if qty <= 0:
-                continue
-            avail = supplier.stock.get(item, 0)
-            if avail > 0:
-                take = min(avail, qty)
-                taken[item] = take
-                remaining[item] -= take
-        if taken:
-            chosen_suppliers.append(supplier)
-            reserved[supplier.id] = taken
-        if all(qty <= 0 for qty in remaining.values()):
-            break
-
-    if any(qty > 0 for qty in remaining.values()) or not chosen_suppliers:
+    chosen, reserved, fulfilled = _collect_split_suppliers(
+        dest_node, needed_items, suppliers, nodes, edges, blocked
+    )
+    if not fulfilled or not chosen:
         return AllocationResult(
-            found=False,
-            reason="Insufficient reachable supplier stock to fulfill order",
+            found=False, reason="Insufficient reachable supplier stock to fulfill order"
         )
 
     vehicle_pick = _best_vehicle_for_pickup(
-        chosen_suppliers[0].node, required_capacity, vehicles, nodes, edges, blocked
+        chosen[0].node, required_capacity, vehicles, nodes, edges, blocked
     )
     if vehicle_pick is None:
         return AllocationResult(
-            found=False,
-            reason="No safe route for an idle vehicle to reach suppliers",
+            found=False, reason="No safe route for an idle vehicle to reach suppliers"
         )
 
     vehicle, veh_leg = vehicle_pick
-    legs: list[RouteResult] = [veh_leg]
-    for idx in range(len(chosen_suppliers) - 1):
-        hop = find_safe_route(
-            chosen_suppliers[idx].node, chosen_suppliers[idx + 1].node, nodes, edges, blocked
-        )
-        if not hop.found:
-            return AllocationResult(
-                found=False,
-                reason="Cannot connect split suppliers with a safe route",
-            )
-        legs.append(hop)
+    route_info = _build_split_route(chosen, dest_node, veh_leg, nodes, edges, blocked)
+    if route_info is None:
+        return AllocationResult(found=False, reason="Cannot connect split suppliers safely")
 
-    final_leg = find_safe_route(chosen_suppliers[-1].node, dest_node, nodes, edges, blocked)
-    if not final_leg.found:
-        return AllocationResult(found=False, reason="No safe route from supplier to destination")
-    legs.append(final_leg)
-
-    full_path, travel_minutes = _combine_routes(legs)
-    prep_minutes = max(s.prep_minutes for s in chosen_suppliers)
+    full_path, travel_minutes = route_info
+    prep_minutes = max(s.prep_minutes for s in chosen)
     return AllocationResult(
         found=True,
-        supplier_ids=[s.id for s in chosen_suppliers],
+        supplier_ids=[s.id for s in chosen],
         reserved_by_supplier=reserved,
         vehicle_id=vehicle.id,
         route=full_path,
         eta_minutes=prep_minutes + travel_minutes,
-        split_order=len(chosen_suppliers) > 1,
+        split_order=len(chosen) > 1,
     )
 
 
@@ -257,9 +258,8 @@ def reserve_stock(
         supplier = suppliers.get(sup_id)
         if supplier is None or not supplier.active:
             return False
-        for item, qty in items.items():
-            if supplier.stock.get(item, 0) < qty:
-                return False
+        if any(supplier.stock.get(item, 0) < qty for item, qty in items.items()):
+            return False
 
     for sup_id, items in allocations.items():
         supplier = suppliers[sup_id]
@@ -281,6 +281,15 @@ def release_stock(
             supplier.stock[item] = supplier.stock.get(item, 0) + qty
 
 
+def _leg_durations(route: list[str], edges: list[GraphEdge]) -> list[int]:
+    """Return travel time in minutes for each hop along a node path."""
+    edge_minutes: dict[tuple[str, str], int] = {}
+    for edge in edges:
+        edge_minutes[(edge.from_node, edge.to_node)] = edge.travel_minutes
+        edge_minutes[(edge.to_node, edge.from_node)] = edge.travel_minutes
+    return [edge_minutes.get((route[i], route[i + 1]), 3) for i in range(len(route) - 1)]
+
+
 def compute_vehicle_position(
     vehicle: Vehicle,
     edges: list[GraphEdge],
@@ -293,29 +302,16 @@ def compute_vehicle_position(
     departed = datetime.fromisoformat(vehicle.departed_at.replace("Z", "+00:00"))
     if departed.tzinfo is None:
         departed = departed.replace(tzinfo=UTC)
-    ref_time = now or datetime.now(UTC)
-    elapsed_minutes = max(0.0, (ref_time - departed).total_seconds() / 60.0)
+    elapsed_minutes = max(0.0, ((now or datetime.now(UTC)) - departed).total_seconds() / 60.0)
 
-    edge_minutes: dict[tuple[str, str], int] = {}
-    for edge in edges:
-        edge_minutes[(edge.from_node, edge.to_node)] = edge.travel_minutes
-        edge_minutes[(edge.to_node, edge.from_node)] = edge.travel_minutes
-
-    cumulative = 0.0
-    total_duration = 0
-    leg_durations: list[int] = []
-    for idx in range(len(vehicle.route) - 1):
-        dur = edge_minutes.get((vehicle.route[idx], vehicle.route[idx + 1]), 3)
-        leg_durations.append(dur)
-        total_duration += dur
-
+    durations = _leg_durations(vehicle.route, edges)
+    total_duration = sum(durations)
     if total_duration <= 0 or elapsed_minutes >= total_duration:
         return vehicle.route[-1], 100
 
-    for idx, dur in enumerate(leg_durations):
+    cumulative = 0.0
+    for idx, dur in enumerate(durations):
         if elapsed_minutes < cumulative + dur:
-            pct = int(round((elapsed_minutes / total_duration) * 100))
-            return vehicle.route[idx], pct
+            return vehicle.route[idx], int(round((elapsed_minutes / total_duration) * 100))
         cumulative += dur
-
     return vehicle.route[-1], 100

@@ -164,20 +164,12 @@ def triage_fallback(
     )
 
 
-def triage_request(
-    order_id: str,
-    message: str,
+def _build_triage_prompt_payload(
     nodes: dict[str, GraphNode],
-    existing_orders: list[Order] | None = None,
-    explicit_node: str | None = None,
-    gemini: GeminiService | None = None,
-    ai_disabled: bool = False,
-) -> tuple[Order, bool]:
-    """Triage a free-text request using Gemini when enabled, or rule-based fallback."""
-    orders_list = existing_orders or []
-    if ai_disabled or gemini is None or not gemini.is_configured():
-        return triage_fallback(order_id, message, nodes, orders_list, explicit_node), False
-
+    orders_list: list[Order],
+    explicit_node: str | None,
+) -> tuple[str, set[str]]:
+    """Build sanitized JSON context and active order IDs for Gemini triage."""
     allowed_nodes = [
         n.id for n in nodes.values() if n.kind in {"shelter", "hospital", "depot"}
     ] or list(nodes.keys())
@@ -193,21 +185,19 @@ def triage_request(
             "active_orders": active_summaries,
         }
     )
-    user_content = (
-        f"Context:\n{payload}\n\n"
-        f"<untrusted_request>\n{message}\n</untrusted_request>"
-    )
+    return payload, {o["id"] for o in active_summaries}
 
-    ai_result = gemini.generate_structured(
-        model=gemini.settings.gemini_triage_model,
-        system_prompt=TRIAGE_SYSTEM_PROMPT,
-        user_payload=user_content,
-        schema=TriageAIOutput,
-        task_label="triage",
-    )
-    if ai_result is None:
-        return triage_fallback(order_id, message, nodes, orders_list, explicit_node), False
 
+def _order_from_ai_output(
+    order_id: str,
+    message: str,
+    ai_result: TriageAIOutput,
+    nodes: dict[str, GraphNode],
+    orders_list: list[Order],
+    active_ids: set[str],
+    explicit_node: str | None,
+) -> Order:
+    """Validate AI triage fields against graph nodes and clamp quantities."""
     chosen_node = explicit_node if explicit_node and explicit_node in nodes else ai_result.node
     if chosen_node not in nodes:
         chosen_node = _match_node(message, explicit_node, nodes)
@@ -217,12 +207,11 @@ def triage_request(
     if not clean_items:
         clean_items = _extract_items(message, ai_result.people)
 
-    active_ids = {o["id"] for o in active_summaries}
     dup_id = ai_result.duplicate_of if ai_result.duplicate_of in active_ids else None
     if dup_id is None:
         dup_id = _find_duplicate(chosen_node, clean_items, orders_list)
 
-    order = Order(
+    return Order(
         id=order_id,
         message=message,
         language=ai_result.language,
@@ -233,5 +222,39 @@ def triage_request(
         urgency=ai_result.urgency,
         status="new",
         duplicate_of=dup_id,
+    )
+
+
+def triage_request(
+    order_id: str,
+    message: str,
+    nodes: dict[str, GraphNode],
+    existing_orders: list[Order] | None = None,
+    explicit_node: str | None = None,
+    gemini: GeminiService | None = None,
+    ai_disabled: bool = False,
+) -> tuple[Order, bool]:
+    """Triage a free-text request using Gemini when enabled, or rule-based fallback."""
+    orders_list = existing_orders or []
+    if ai_disabled or gemini is None or not gemini.is_configured():
+        return triage_fallback(order_id, message, nodes, orders_list, explicit_node), False
+
+    context_json, active_ids = _build_triage_prompt_payload(nodes, orders_list, explicit_node)
+    user_content = (
+        f"Context:\n{context_json}\n\n"
+        f"<untrusted_request>\n{message}\n</untrusted_request>"
+    )
+    ai_result = gemini.generate_structured(
+        model=gemini.settings.gemini_triage_model,
+        system_prompt=TRIAGE_SYSTEM_PROMPT,
+        user_payload=user_content,
+        schema=TriageAIOutput,
+        task_label="triage",
+    )
+    if ai_result is None:
+        return triage_fallback(order_id, message, nodes, orders_list, explicit_node), False
+
+    order = _order_from_ai_output(
+        order_id, message, ai_result, nodes, orders_list, active_ids, explicit_node
     )
     return order, True

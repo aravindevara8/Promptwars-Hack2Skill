@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { apiJson, postJson } from "../api/client";
 import AgentLog from "../components/AgentLog";
 import FleetAndSuppliers from "../components/FleetAndSuppliers";
 import MusiMap from "../components/MusiMap";
@@ -6,15 +7,6 @@ import OrderQueue from "../components/OrderQueue";
 import PlanApprovalPanel from "../components/PlanApprovalPanel";
 import RequestForm from "../components/RequestForm";
 import SimulationControls from "../components/SimulationControls";
-
-async function apiJson(url, options) {
-  const res = await fetch(url, options);
-  const body = await res.json();
-  if (!res.ok) {
-    throw new Error(body.detail || `Request failed (${res.status})`);
-  }
-  return body;
-}
 
 export default function HomePage() {
   const [state, setState] = useState(null);
@@ -88,12 +80,7 @@ export default function HomePage() {
 
   async function handleSubmitRequest(message, node) {
     const res = await runAction(
-      () =>
-        apiJson("/api/requests", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ message, node }),
-        }),
+      () => postJson("/api/requests", { message, node }),
       "Submitted new relief request and generated plan."
     );
     if (res?.order?.id) {
@@ -104,30 +91,21 @@ export default function HomePage() {
   async function handleAddFlood(zone) {
     const res = await runAction(
       () =>
-        apiJson("/api/hazards", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            zone,
-            severity: "high",
-            label: `Simulated flood in zone ${zone}`,
-          }),
+        postJson("/api/hazards", {
+          zone,
+          severity: "high",
+          label: `Simulated flood in zone ${zone}`,
         }),
       `Simulated flood added in zone ${zone}. Affected orders re-planned.`
     );
     if (res?.affectedOrders?.length) {
-      setLiveNotice(
-        `Flood in zone ${zone}: re-planned ${res.affectedOrders.join(", ")}.`
-      );
+      setLiveNotice(`Flood in zone ${zone}: re-planned ${res.affectedOrders.join(", ")}.`);
     }
   }
 
   async function handleToggleSupplier(supplierId) {
     await runAction(
-      () =>
-        apiJson(`/api/suppliers/${supplierId}/cutoff`, {
-          method: "POST",
-        }),
+      () => apiJson(`/api/suppliers/${supplierId}/cutoff`, { method: "POST" }),
       `Updated supplier ${supplierId} availability and checked affected orders.`
     );
   }
@@ -135,11 +113,7 @@ export default function HomePage() {
   async function handleToggleAi(disabled) {
     await runAction(
       async () => {
-        await apiJson("/api/config/ai", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ disabled }),
-        });
+        await postJson("/api/config/ai", { disabled });
         return { state: await apiJson("/api/state") };
       },
       disabled ? "AI disabled: deterministic fallback active." : "Gemini AI enabled."
@@ -148,10 +122,7 @@ export default function HomePage() {
 
   async function handleApprovePlan(planId) {
     await runAction(
-      () =>
-        apiJson(`/api/plans/${planId}/approve`, {
-          method: "POST",
-        }),
+      () => apiJson(`/api/plans/${planId}/approve`, { method: "POST" }),
       `Approved ${planId} and dispatched relief vehicle.`
     );
   }
@@ -159,10 +130,8 @@ export default function HomePage() {
   async function handleRejectPlan(planId) {
     await runAction(
       () =>
-        apiJson(`/api/plans/${planId}/reject`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ reason: "Rejected by human coordinator" }),
+        postJson(`/api/plans/${planId}/reject`, {
+          reason: "Rejected by human coordinator",
         }),
       `Rejected ${planId} and released reserved stock.`
     );
@@ -191,7 +160,7 @@ export default function HomePage() {
     null;
 
   return (
-    <main id="main-content" className="dashboard-grid" tabIndex={-1}>
+    <main id="main-content" className="dashboard-grid" tabIndex={-1} aria-label="Relief dashboard">
       <div className="sr-live" aria-live="polite" role="status">
         {liveNotice}
       </div>

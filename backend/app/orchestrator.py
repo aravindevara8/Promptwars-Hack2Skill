@@ -11,6 +11,7 @@ from app.agents.hazard import (
 )
 from app.agents.planner import explain_plan, priority_score
 from app.agents.resource import (
+    AllocationResult,
     allocate_resources,
     compute_vehicle_position,
     release_stock,
@@ -34,6 +35,7 @@ class IncidentOrchestrator:
         settings: Settings,
         gemini: GeminiService | None = None,
     ) -> None:
+        """Initialize orchestrator with store, runtime settings, and Gemini wrapper."""
         self.store = store
         self.settings = settings
         self.gemini = gemini or GeminiService(settings)
@@ -87,30 +89,18 @@ class IncidentOrchestrator:
     ) -> tuple[Order, Plan | None]:
         """Run Triage -> Planner/Router/Resource -> SafetyGate pipeline for a new request."""
         order_id = self.store.next_id("order")
-        existing = list(self.store.orders.values())
         order, used_ai = triage_request(
             order_id=order_id,
             message=message.strip(),
             nodes=self.store.nodes,
-            existing_orders=existing,
+            existing_orders=list(self.store.orders.values()),
             explicit_node=explicit_node,
             gemini=self.gemini,
             ai_disabled=self.ai_disabled or not use_ai,
         )
         order.priority_score = priority_score(order, wait_minutes=0)
         self.store.save_order(order)
-
-        mode_tag = "Gemini" if used_ai else "fallback"
-        dup_note = f" (duplicate of {order.duplicate_of})" if order.duplicate_of else ""
-        self.store.add_event(
-            agent="Triage",
-            action="order_created",
-            detail=(
-                f"{order.id} [{order.language}, {mode_tag}] at {order.node}: "
-                f"{order.people} people, urgency={order.urgency}, score={order.priority_score}"
-                f"{dup_note}."
-            ),
-        )
+        self._log_triage_event(order, used_ai)
 
         if order.duplicate_of is not None:
             order.status = "blocked"
@@ -125,8 +115,21 @@ class IncidentOrchestrator:
             )
             return order, None
 
-        plan = self._plan_order(order, use_ai=use_ai)
-        return order, plan
+        return order, self._plan_order(order, use_ai=use_ai)
+
+    def _log_triage_event(self, order: Order, used_ai: bool) -> None:
+        """Append anonymized triage metadata to the agent event log."""
+        mode_tag = "Gemini" if used_ai else "fallback"
+        dup_note = f" (duplicate of {order.duplicate_of})" if order.duplicate_of else ""
+        self.store.add_event(
+            agent="Triage",
+            action="order_created",
+            detail=(
+                f"{order.id} [{order.language}, {mode_tag}] at {order.node}: "
+                f"{order.people} people, urgency={order.urgency}, "
+                f"score={order.priority_score}{dup_note}."
+            ),
+        )
 
     def _plan_order(
         self,
@@ -135,106 +138,27 @@ class IncidentOrchestrator:
         use_ai: bool = True,
     ) -> Plan | None:
         """Attempt up to 2 safety-verified plans for an order, then escalate on failure."""
-        blocked = active_blocked_edges(list(self.store.hazards.values()))
-        suppliers_list = list(self.store.suppliers.values())
-        vehicles_list = list(self.store.vehicles.values())
-
-        reserved_vehicle_ids = {
+        excluded_vehicles = {
             p.vehicle_id
             for p in self.store.plans.values()
             if p.status == "awaiting_approval" and p.order_id != order.id and p.vehicle_id
         }
-        excluded_vehicles: set[str] = set(reserved_vehicle_ids)
+        blocked = active_blocked_edges(list(self.store.hazards.values()))
+
         for attempt in range(1, 3):
-            available_vehicles = [v for v in vehicles_list if v.id not in excluded_vehicles]
-            alloc = allocate_resources(
+            plan, failed_vehicle = self._attempt_single_plan(
                 order=order,
-                suppliers=suppliers_list,
-                vehicles=available_vehicles,
-                nodes=self.store.nodes,
-                edges=self.store.edges,
+                attempt=attempt,
+                excluded_vehicles=excluded_vehicles,
                 blocked_edges=blocked,
-            )
-            if not alloc.found:
-                self.store.add_event(
-                    agent="Resource",
-                    action="allocation_failed",
-                    detail=f"Attempt {attempt} for {order.id}: {alloc.reason}",
-                )
-                break
-
-            reserved = reserve_stock(self.store.suppliers, alloc.reserved_by_supplier)
-            plan_id = self.store.next_id("plan")
-            waiting = self._waiting_orders(
-                excluding_order_id=order.id,
-                max_score=order.priority_score,
-            )
-            explanation, _ = explain_plan(
-                order=order,
-                allocation=alloc,
-                suppliers=self.store.suppliers,
-                waiting_orders=waiting,
                 previous_route=previous_route,
-                gemini=self.gemini,
-                ai_disabled=self.ai_disabled or not use_ai,
+                use_ai=use_ai,
             )
-            plan = Plan(
-                id=plan_id,
-                order_id=order.id,
-                supplier_ids=alloc.supplier_ids,
-                vehicle_id=alloc.vehicle_id,
-                route=alloc.route,
-                eta_minutes=alloc.eta_minutes,
-                explanation=explanation,
-                status="proposed",
-                previous_route=previous_route or [],
-            )
-
-            safety = verify_plan(
-                plan=plan,
-                order=order,
-                suppliers=self.store.suppliers,
-                vehicles=self.store.vehicles,
-                edges=self.store.edges,
-                hazards=list(self.store.hazards.values()),
-                stock_reserved=reserved,
-                human_approved=False,
-                require_human_approval=False,
-            )
-            if safety.approved:
-                plan.status = "awaiting_approval"
-                self.store.plan_reservations[plan.id] = alloc.reserved_by_supplier
-                self.store.save_plan(plan)
-                order.status = "awaiting_approval"
-                self.store.save_order(order)
-                for sup_id in plan.supplier_ids:
-                    self.store.save_supplier(self.store.suppliers[sup_id])
-                self.store.add_event(
-                    agent="Router",
-                    action="route_computed",
-                    detail=(
-                        f"{plan.id} for {order.id}: {' -> '.join(plan.route)} "
-                        f"({plan.eta_minutes} min)."
-                    ),
-                )
-                self.store.add_event(
-                    agent="SafetyGate",
-                    action="verified_for_approval",
-                    detail=f"{plan.id} passed safety checks; awaiting human approval.",
-                )
+            if plan is not None:
                 return plan
-
-            if reserved:
-                release_stock(self.store.suppliers, alloc.reserved_by_supplier)
-            plan.status = "rejected"
-            plan.rejection_reason = safety.reason
-            self.store.save_plan(plan)
-            excluded_vehicles.add(alloc.vehicle_id)
-            self.store.add_event(
-                agent="SafetyGate",
-                action="rejected",
-                detail=safety.reason or f"{plan.id} rejected",
-            )
+            if failed_vehicle is None:
+                break
+            excluded_vehicles.add(failed_vehicle)
 
         order.status = "blocked"
         self.store.save_order(order)
@@ -245,6 +169,122 @@ class IncidentOrchestrator:
         )
         return None
 
+    def _attempt_single_plan(
+        self,
+        order: Order,
+        attempt: int,
+        excluded_vehicles: set[str],
+        blocked_edges: set[str],
+        previous_route: list[str] | None,
+        use_ai: bool,
+    ) -> tuple[Plan | None, str | None]:
+        """Build one candidate plan and pass it through the deterministic safety gate."""
+        available_vehicles = [
+            v for v in self.store.vehicles.values() if v.id not in excluded_vehicles
+        ]
+        alloc = allocate_resources(
+            order=order,
+            suppliers=list(self.store.suppliers.values()),
+            vehicles=available_vehicles,
+            nodes=self.store.nodes,
+            edges=self.store.edges,
+            blocked_edges=blocked_edges,
+        )
+        if not alloc.found:
+            self.store.add_event(
+                agent="Resource",
+                action="allocation_failed",
+                detail=f"Attempt {attempt} for {order.id}: {alloc.reason}",
+            )
+            return None, None
+
+        reserved = reserve_stock(self.store.suppliers, alloc.reserved_by_supplier)
+        plan = self._build_proposed_plan(order, alloc, previous_route, use_ai)
+        safety = verify_plan(
+            plan=plan,
+            order=order,
+            suppliers=self.store.suppliers,
+            vehicles=self.store.vehicles,
+            edges=self.store.edges,
+            hazards=list(self.store.hazards.values()),
+            stock_reserved=reserved,
+            human_approved=False,
+            require_human_approval=False,
+        )
+        if safety.approved:
+            self._activate_pending_plan(order, plan, alloc.reserved_by_supplier)
+            return plan, None
+
+        if reserved:
+            release_stock(self.store.suppliers, alloc.reserved_by_supplier)
+        plan.status = "rejected"
+        plan.rejection_reason = safety.reason
+        self.store.save_plan(plan)
+        self.store.add_event(
+            agent="SafetyGate",
+            action="rejected",
+            detail=safety.reason or f"{plan.id} rejected",
+        )
+        return None, alloc.vehicle_id
+
+    def _build_proposed_plan(
+        self,
+        order: Order,
+        alloc: AllocationResult,
+        previous_route: list[str] | None,
+        use_ai: bool,
+    ) -> Plan:
+        """Construct a candidate Plan with trade-off explanation."""
+        waiting = self._waiting_orders(
+            excluding_order_id=order.id,
+            max_score=order.priority_score,
+        )
+        explanation, _ = explain_plan(
+            order=order,
+            allocation=alloc,
+            suppliers=self.store.suppliers,
+            waiting_orders=waiting,
+            previous_route=previous_route,
+            gemini=self.gemini,
+            ai_disabled=self.ai_disabled or not use_ai,
+        )
+        return Plan(
+            id=self.store.next_id("plan"),
+            order_id=order.id,
+            supplier_ids=alloc.supplier_ids,
+            vehicle_id=alloc.vehicle_id,
+            route=alloc.route,
+            eta_minutes=alloc.eta_minutes,
+            explanation=explanation,
+            status="proposed",
+            previous_route=previous_route or [],
+        )
+
+    def _activate_pending_plan(
+        self,
+        order: Order,
+        plan: Plan,
+        reserved_by_supplier: dict[str, dict[str, int]],
+    ) -> None:
+        """Persist a verified plan awaiting human approval and log router/safety events."""
+        plan.status = "awaiting_approval"
+        self.store.plan_reservations[plan.id] = reserved_by_supplier
+        self.store.save_plan(plan)
+        order.status = "awaiting_approval"
+        self.store.save_order(order)
+        for sup_id in plan.supplier_ids:
+            self.store.save_supplier(self.store.suppliers[sup_id])
+        self.store.add_event(
+            agent="Router",
+            action="route_computed",
+            detail=f"{plan.id} for {order.id}: {' -> '.join(plan.route)} ({plan.eta_minutes} min).",
+        )
+        self.store.add_event(
+            agent="SafetyGate",
+            action="verified_for_approval",
+            detail=f"{plan.id} passed safety checks; awaiting human approval.",
+        )
+
     def add_hazard(
         self,
         zone: str,
@@ -252,9 +292,8 @@ class IncidentOrchestrator:
         label: str = "Simulated Musi flood",
     ) -> tuple[Hazard, list[str]]:
         """Add a simulated flood hazard and selectively re-plan affected orders only."""
-        hazard_id = self.store.next_id("hazard")
         hazard = create_simulated_flood(
-            hazard_id=hazard_id,
+            hazard_id=self.store.next_id("hazard"),
             zone=zone,
             nodes=self.store.nodes,
             edges=self.store.edges,
@@ -266,11 +305,10 @@ class IncidentOrchestrator:
             agent="Hazard",
             action="flood_reported",
             detail=(
-                f"{hazard.id} in zone {zone} ({severity}): blocked "
-                f"{len(hazard.blocked_edges)} road segment(s)."
+                f"{hazard.id} in zone {zone} ({severity}): "
+                f"blocked {len(hazard.blocked_edges)} segment(s)."
             ),
         )
-
         affected_orders = self._replan_affected_orders(
             newly_blocked=set(hazard.blocked_edges),
             cut_supplier_id=None,
@@ -292,14 +330,27 @@ class IncidentOrchestrator:
             action="supplier_status_changed",
             detail=f"{supplier.name} ({supplier.id}) {state_label}.",
         )
-
-        affected: list[str] = []
-        if not supplier.active:
-            affected = self._replan_affected_orders(
-                newly_blocked=set(),
-                cut_supplier_id=supplier.id,
-            )
+        affected = (
+            self._replan_affected_orders(newly_blocked=set(), cut_supplier_id=supplier.id)
+            if not supplier.active
+            else []
+        )
         return supplier, affected
+
+    def _release_plan_resources(self, plan: Plan) -> None:
+        """Release stock reservations and reset dispatched vehicle on superseded/rejected plans."""
+        old_res = self.store.plan_reservations.pop(plan.id, None)
+        if old_res:
+            release_stock(self.store.suppliers, old_res)
+            for sup_id in old_res:
+                self.store.save_supplier(self.store.suppliers[sup_id])
+
+        vehicle = self.store.vehicles.get(plan.vehicle_id)
+        if vehicle is not None and plan.status == "approved":
+            vehicle.status = "idle"
+            vehicle.route = []
+            vehicle.departed_at = None
+            self.store.save_vehicle(vehicle)
 
     def _replan_affected_orders(
         self,
@@ -320,29 +371,14 @@ class IncidentOrchestrator:
             if blocked_edge is None and not supplier_cut:
                 continue
 
-            if blocked_edge is not None:
-                reason = (
-                    f"plan {plan.id} rejected, segment {blocked_edge.label} "
-                    f"crosses flood zone {blocked_edge.zone}"
-                )
-            else:
-                reason = f"plan {plan.id} rejected, supplier {cut_supplier_id} is cut off"
-
+            reason = (
+                f"plan {plan.id} rejected, segment {blocked_edge.label} "
+                f"crosses flood zone {blocked_edge.zone}"
+                if blocked_edge is not None
+                else f"plan {plan.id} rejected, supplier {cut_supplier_id} is cut off"
+            )
             self.store.add_event(agent="SafetyGate", action="rejected", detail=reason)
-
-            # Release old stock and reset vehicle if it had been dispatched for this plan
-            old_res = self.store.plan_reservations.pop(plan.id, None)
-            if old_res:
-                release_stock(self.store.suppliers, old_res)
-                for sup_id in old_res:
-                    self.store.save_supplier(self.store.suppliers[sup_id])
-
-            vehicle = self.store.vehicles.get(plan.vehicle_id)
-            if vehicle is not None and plan.status == "approved":
-                vehicle.status = "idle"
-                vehicle.route = []
-                vehicle.departed_at = None
-                self.store.save_vehicle(vehicle)
+            self._release_plan_resources(plan)
 
             plan.status = "superseded"
             plan.rejection_reason = reason
@@ -364,7 +400,6 @@ class IncidentOrchestrator:
             raise ValueError(f"Plan {plan_id} is in status '{plan.status}' and cannot be approved")
 
         order = self.store.orders[plan.order_id]
-        stock_reserved = plan.id in self.store.plan_reservations
         safety = verify_plan(
             plan=plan,
             order=order,
@@ -372,7 +407,7 @@ class IncidentOrchestrator:
             vehicles=self.store.vehicles,
             edges=self.store.edges,
             hazards=list(self.store.hazards.values()),
-            stock_reserved=stock_reserved,
+            stock_reserved=plan.id in self.store.plan_reservations,
             human_approved=True,
             require_human_approval=True,
         )
@@ -387,19 +422,23 @@ class IncidentOrchestrator:
             )
             raise ValueError(safety.reason or "Plan failed safety gate")
 
+        return self._dispatch_approved_plan(plan, order)
+
+    def _dispatch_approved_plan(self, plan: Plan, order: Order) -> Plan:
+        """Mark vehicle en route, generate multilingual messages, and persist dispatch."""
         vehicle = self.store.vehicles[plan.vehicle_id]
         vehicle.status = "en_route"
         vehicle.route = list(plan.route)
         vehicle.departed_at = utc_now_iso()
         self.store.save_vehicle(vehicle)
 
-        plan.status = "approved"
         driver_msg, req_msg, used_ai = generate_messages(
             plan=plan,
             order=order,
             gemini=self.gemini,
             ai_disabled=self.ai_disabled,
         )
+        plan.status = "approved"
         plan.driver_message = driver_msg
         plan.requester_message = req_msg
         self.store.save_plan(plan)
@@ -431,12 +470,7 @@ class IncidentOrchestrator:
         if plan.status not in {"awaiting_approval", "proposed"}:
             raise ValueError(f"Plan {plan_id} cannot be rejected from status '{plan.status}'")
 
-        old_res = self.store.plan_reservations.pop(plan.id, None)
-        if old_res:
-            release_stock(self.store.suppliers, old_res)
-            for sup_id in old_res:
-                self.store.save_supplier(self.store.suppliers[sup_id])
-
+        self._release_plan_resources(plan)
         plan.status = "rejected"
         plan.rejection_reason = reason
         self.store.save_plan(plan)

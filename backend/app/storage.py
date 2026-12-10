@@ -39,6 +39,7 @@ class MemoryStore:
         collection_prefix: str = "reroute",
         project_id: str = "",
     ) -> None:
+        """Initialize incident state store and load seed Musi graph/resources."""
         self.nodes, self.edges = load_static_graph()
         self.orders: dict[str, Order] = {}
         self.suppliers: dict[str, Supplier] = {}
@@ -52,7 +53,7 @@ class MemoryStore:
         self._firestore_client = self._init_firestore(use_firestore, project_id)
         self.reset_seed_state()
 
-    def _init_firestore(self, use_firestore: bool, project_id: str):
+    def _init_firestore(self, use_firestore: bool, project_id: str) -> object | None:
         """Initialize Firestore client if enabled; fall back gracefully on error."""
         if not use_firestore:
             return None

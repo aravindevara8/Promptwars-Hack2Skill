@@ -125,6 +125,7 @@ class WeatherCache:
     """TTL-cached Open-Meteo weather and river discharge fetcher."""
 
     def __init__(self, ttl_seconds: int = 600, timeout_seconds: float = 4.0) -> None:
+        """Initialize weather cache with TTL and HTTP timeout bounds."""
         self.ttl_seconds = ttl_seconds
         self.timeout_seconds = timeout_seconds
         self._cached_summary: WeatherSummary | None = None
@@ -149,6 +150,26 @@ class WeatherCache:
         self._cached_at_monotonic = now_mono
         return summary
 
+    def _fetch_river_discharge(self, http: httpx.Client) -> float | None:
+        """Fetch latest GloFAS river discharge estimate for the Musi basin."""
+        try:
+            flood_resp = http.get(
+                OPEN_METEO_FLOOD_URL,
+                params={
+                    "latitude": HYDERABAD_MUSI_LAT,
+                    "longitude": HYDERABAD_MUSI_LON,
+                    "daily": "river_discharge",
+                    "forecast_days": 3,
+                },
+            )
+            flood_resp.raise_for_status()
+            discharges = flood_resp.json().get("daily", {}).get("river_discharge", [])
+            if discharges and discharges[0] is not None:
+                return float(discharges[0])
+        except (httpx.HTTPError, ValueError, TypeError):
+            return None
+        return None
+
     def _fetch_open_meteo(self, client: httpx.Client | None) -> WeatherSummary:
         """Query Open-Meteo forecast and flood endpoints with safe fallback."""
         owns_client = client is None
@@ -167,24 +188,7 @@ class WeatherCache:
             forecast_data = forecast_resp.json().get("current", {})
             temp_c = forecast_data.get("temperature_2m")
             precip_mm = float(forecast_data.get("precipitation") or 0.0)
-
-            discharge: float | None = None
-            try:
-                flood_resp = http.get(
-                    OPEN_METEO_FLOOD_URL,
-                    params={
-                        "latitude": HYDERABAD_MUSI_LAT,
-                        "longitude": HYDERABAD_MUSI_LON,
-                        "daily": "river_discharge",
-                        "forecast_days": 3,
-                    },
-                )
-                flood_resp.raise_for_status()
-                discharges = flood_resp.json().get("daily", {}).get("river_discharge", [])
-                if discharges and discharges[0] is not None:
-                    discharge = float(discharges[0])
-            except (httpx.HTTPError, ValueError, TypeError):
-                discharge = None
+            discharge = self._fetch_river_discharge(http)
 
             return WeatherSummary(
                 observed_at=utc_now_iso(),
