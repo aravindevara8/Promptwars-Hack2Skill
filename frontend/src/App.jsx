@@ -8,10 +8,10 @@ export default function App() {
 
   return (
     <div className="app-shell">
-      <a href="#main-content" className="skip-link">
-        Skip to main content
-      </a>
       <header className="navbar" role="banner">
+        <a href="#main-content" className="skip-link">
+          Skip to main content
+        </a>
         <div className="navbar-inner">
           <div className="brand-block">
             <h1>Flood Disaster Management</h1>

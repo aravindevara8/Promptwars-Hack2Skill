@@ -1,6 +1,14 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { axe } from "vitest-axe";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import axe from "axe-core";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
+
+const AXE_OPTIONS = {
+  rules: {
+    // jsdom does not implement HTMLCanvasElement.prototype.getContext for contrast checks
+    "color-contrast": { enabled: false },
+  },
+};
 
 const MOCK_STATE = {
   orders: [
@@ -106,11 +114,16 @@ describe("Flood Disaster Management UI accessibility and interactions", () => {
     });
   });
 
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+  });
+
   it("renders dashboard with zero axe accessibility violations", async () => {
     const { container } = render(<App />);
     await waitFor(() => expect(screen.getByText(/plan_01/i)).toBeTruthy());
-    const results = await axe(container);
-    expect(results.violations).toHaveLength(0);
+    const results = await axe.run(container, AXE_OPTIONS);
+    expect(results.violations).toEqual([]);
   });
 
   it("supports map zoom in, zoom out, and reset controls", async () => {
@@ -134,10 +147,10 @@ describe("Flood Disaster Management UI accessibility and interactions", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Privacy Policy" }));
     expect(screen.getByRole("heading", { name: "Privacy Policy" })).toBeTruthy();
-    expect((await axe(container)).violations).toHaveLength(0);
+    expect((await axe.run(container, AXE_OPTIONS)).violations).toEqual([]);
 
     fireEvent.click(screen.getByRole("button", { name: "Terms" }));
     expect(screen.getByRole("heading", { name: "Terms and Conditions" })).toBeTruthy();
-    expect((await axe(container)).violations).toHaveLength(0);
+    expect((await axe.run(container, AXE_OPTIONS)).violations).toEqual([]);
   });
 });

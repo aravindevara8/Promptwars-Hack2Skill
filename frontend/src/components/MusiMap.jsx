@@ -150,7 +150,7 @@ export default function MusiMap({ graph, hazards, activePlan, vehicles, supplier
         <svg
           viewBox={`${pan.x} ${pan.y} ${MAP_WIDTH / zoom} ${MAP_HEIGHT / zoom}`}
           role="img"
-          aria-labelledby="map-svg-title map-svg-desc"
+          aria-label="Example network map based on Hyderabad Musi River road geometry with active flood zones, suppliers, vehicles, and safe delivery routes"
           className="musi-svg"
         >
           <title id="map-svg-title">Hyderabad Musi Flood Network Map</title>
