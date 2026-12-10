@@ -13,9 +13,10 @@ export default function App() {
       </a>
       <header className="top-bar">
         <div>
-          <h1>ReRoute: Hyderabad Musi Flood Relief Coordinator</h1>
+          <h1>Flood Disaster Management</h1>
           <p className="subtitle">
-            Simulated emergency logistics console. Vehicles, suppliers, and floods are simulated.
+            Autonomous relief logistics platform. Example scenario modeled on historical Hyderabad
+            Musi River flood data (vehicles, suppliers, and flood triggers are simulated).
           </p>
         </div>
         <nav className="top-nav" aria-label="Primary navigation">

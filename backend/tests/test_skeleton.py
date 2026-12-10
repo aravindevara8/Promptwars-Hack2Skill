@@ -64,4 +64,4 @@ def test_health_and_root_endpoints() -> None:
 
     root = client.get("/")
     assert root.status_code == 200
-    assert "ReRoute" in root.text
+    assert "Flood Disaster Management" in root.text

@@ -41,8 +41,15 @@ def test_dijkstra_finds_shortest_path_and_reroutes_around_flood() -> None:
     assert flood.simulated is True
 
     after = find_safe_route("koti", "malakpet", nodes, edges, blocked_edges=blocked)
-    assert after.found is False
-    assert after.reason == "No safe route available around blocked segments"
+    assert after.found is True
+    assert after.travel_minutes > before.travel_minutes
+    assert route_blocked_edge(after.path, edges, blocked) is None
+
+    # Disconnected node returns no safe route when all incident edges are blocked
+    all_malakpet = {e.id for e in edges if "malakpet" in (e.from_node, e.to_node)}
+    isolated = find_safe_route("koti", "malakpet", nodes, edges, blocked_edges=all_malakpet)
+    assert isolated.found is False
+    assert isolated.reason == "No safe route available around blocked segments"
 
     # Cross-city route from begum_bazaar to dilsukhnagar reroutes when Z3 floods
     cross_before = find_safe_route(

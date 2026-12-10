@@ -246,9 +246,9 @@ def serve_root():
         content=(
             "<!doctype html><html lang='en'><head><meta charset='utf-8'>"
             "<link rel='icon' type='image/svg+xml' href='/favicon.svg'>"
-            "<title>ReRoute | Hyderabad Flood Relief Coordinator</title></head>"
-            "<body style='font-family:system-ui,sans-serif;background:#f6f7f5;color:#161b18;"
-            "padding:2rem;'><h1>ReRoute Coordinator API</h1>"
+            "<title>Flood Disaster Management</title></head>"
+            "<body style='font-family:system-ui,sans-serif;background:#f5efe6;color:#0A0F14;"
+            "padding:2rem;'><h1>Flood Disaster Management</h1>"
             "<p>Backend API is active. Build frontend/dist to serve the React UI.</p>"
             "</body></html>"
         )

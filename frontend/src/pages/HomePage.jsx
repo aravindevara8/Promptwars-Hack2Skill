@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import AgentLog from "../components/AgentLog";
 import FleetAndSuppliers from "../components/FleetAndSuppliers";
 import MusiMap from "../components/MusiMap";
@@ -25,23 +25,30 @@ export default function HomePage() {
   const [liveNotice, setLiveNotice] = useState("");
   const [errorMsg, setErrorMsg] = useState("");
   const [busy, setBusy] = useState(false);
+  const mutatedRef = useRef(false);
 
   const refreshAll = useCallback(async () => {
     try {
-      const [stateData, eventsData, weatherData, configData] = await Promise.all([
+      const [stateData, weatherData, configData] = await Promise.all([
         apiJson("/api/state"),
-        apiJson("/api/events"),
         apiJson("/api/weather"),
         apiJson("/api/config"),
       ]);
-      setState(stateData);
-      setEvents(eventsData.events || []);
+      const isStaleColdInstance =
+        mutatedRef.current &&
+        stateData.hazards?.length === 0 &&
+        stateData.orders?.length <= 2;
+
+      if (!isStaleColdInstance) {
+        setState(stateData);
+        setEvents(stateData.events || []);
+        setSelectedOrderId((curr) => {
+          if (curr && stateData.orders?.some((o) => o.id === curr)) return curr;
+          return stateData.orders?.[0]?.id || null;
+        });
+      }
       setWeather(weatherData);
       setMaxChars(configData.maxRequestChars || 600);
-      setSelectedOrderId((prev) => {
-        if (prev && stateData.orders?.some((o) => o.id === prev)) return prev;
-        return stateData.orders?.[0]?.id || null;
-      });
     } catch (err) {
       setErrorMsg(err.message);
     }
@@ -58,11 +65,16 @@ export default function HomePage() {
     setErrorMsg("");
     try {
       const result = await fn();
+      mutatedRef.current = true;
       if (result?.state) {
         setState(result.state);
+        if (result.state.events) {
+          setEvents(result.state.events);
+        }
+      } else {
+        const eventsData = await apiJson("/api/events");
+        setEvents(eventsData.events || []);
       }
-      const eventsData = await apiJson("/api/events");
-      setEvents(eventsData.events || []);
       setLiveNotice(noticeText);
       return result;
     } catch (err) {
@@ -161,6 +173,7 @@ export default function HomePage() {
       () => apiJson("/api/reset", { method: "POST" }),
       "Demo state reset to initial simulated scenario."
     );
+    mutatedRef.current = false;
     if (res?.state?.orders?.[0]) {
       setSelectedOrderId(res.state.orders[0].id);
     }

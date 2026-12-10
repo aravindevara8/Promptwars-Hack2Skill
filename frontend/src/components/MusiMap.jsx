@@ -56,7 +56,7 @@ export default function MusiMap({ graph, hazards, activePlan, vehicles, supplier
   return (
     <section className="panel" aria-labelledby="map-heading">
       <div className="panel-header">
-        <h2 id="map-heading">Musi Corridor Network Map (Simulated Hazards &amp; Fleet)</h2>
+        <h2 id="map-heading">Example Network Map: Musi River Concept (Simulated)</h2>
         <span className="legend-row" aria-label="Map legend">
           <span className="legend-item"><span className="swatch swatch-route" /> Safe route</span>
           <span className="legend-item"><span className="swatch swatch-prev" /> Prior route</span>
@@ -71,11 +71,11 @@ export default function MusiMap({ graph, hazards, activePlan, vehicles, supplier
           aria-label="Hyderabad Musi River road network with active flood zones, suppliers, vehicles, and safe delivery routes"
           className="musi-svg"
         >
-          <rect x="0" y="0" width={WIDTH} height={HEIGHT} fill="#fbfcfb" />
+          <rect x="0" y="0" width={WIDTH} height={HEIGHT} fill="#faf7f2" />
           <polyline
             points={riverPoints}
             fill="none"
-            stroke="#c7d8e0"
+            stroke="#7FB3B8"
             strokeWidth="12"
             strokeLinecap="round"
             strokeLinejoin="round"
@@ -93,9 +93,9 @@ export default function MusiMap({ graph, hazards, activePlan, vehicles, supplier
               <polygon
                 key={hazard.id}
                 points={pts}
-                fill="#b42318"
-                fillOpacity="0.14"
-                stroke="#b42318"
+                fill="#C6601F"
+                fillOpacity="0.16"
+                stroke="#C6601F"
                 strokeWidth="1.5"
                 strokeDasharray="4 3"
               />
@@ -113,18 +113,18 @@ export default function MusiMap({ graph, hazards, activePlan, vehicles, supplier
             const isActiveRoute = activeRoutePairs.has(key);
             const isPrevRoute = !isActiveRoute && prevRoutePairs.has(key);
 
-            let stroke = "#cdd5cf";
+            let stroke = "#c8d0ce";
             let strokeWidth = 1.5;
             let dash;
             if (isBlocked) {
-              stroke = "#b42318";
+              stroke = "#C6601F";
               strokeWidth = 2.5;
               dash = "5 3";
             } else if (isActiveRoute) {
-              stroke = "#0f5c4d";
+              stroke = "#0F3D3E";
               strokeWidth = 3.5;
             } else if (isPrevRoute) {
-              stroke = "#6b7280";
+              stroke = "#7FB3B8";
               strokeWidth = 2.2;
               dash = "4 4";
             }
@@ -155,8 +155,8 @@ export default function MusiMap({ graph, hazards, activePlan, vehicles, supplier
                 {isSupplier ? (
                   <polygon
                     points="0,-6 6,5 -6,5"
-                    fill={isCut ? "#9ca3af" : "#0f5c4d"}
-                    stroke="#161b18"
+                    fill={isCut ? "#9ca3af" : "#2E6F73"}
+                    stroke="#0A0F14"
                     strokeWidth="1"
                   />
                 ) : node.kind === "hospital" ? (
@@ -166,19 +166,19 @@ export default function MusiMap({ graph, hazards, activePlan, vehicles, supplier
                     width="9"
                     height="9"
                     fill="#ffffff"
-                    stroke="#0f5c4d"
+                    stroke="#0F3D3E"
                     strokeWidth="2"
                   />
                 ) : (
                   <circle
                     r={isDestination ? 5.5 : 3.2}
-                    fill={isDestination ? "#0f5c4d" : "#4b554e"}
+                    fill={isDestination ? "#2E6F73" : "#0F3D3E"}
                     stroke="#ffffff"
                     strokeWidth="1"
                   />
                 )}
                 {(node.kind !== "junction" || isDestination) && (
-                  <text x="7" y="3" fontSize="9.5" fill="#161b18">
+                  <text x="7" y="3" fontSize="9.5" fill="#0A0F14">
                     {node.name.replace(" (Simulated)", "")}
                   </text>
                 )}
@@ -198,8 +198,8 @@ export default function MusiMap({ graph, hazards, activePlan, vehicles, supplier
                   y="-9"
                   width="36"
                   height="16"
-                  rx="2"
-                  fill={veh.status === "en_route" ? "#0f5c4d" : "#161b18"}
+                  rx="8"
+                  fill={veh.status === "en_route" ? "#2E6F73" : "#0A0F14"}
                 />
                 <text x="0" y="2.5" textAnchor="middle" fontSize="8.5" fill="#ffffff">
                   {veh.id}

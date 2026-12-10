@@ -165,7 +165,10 @@ class IncidentOrchestrator:
 
             reserved = reserve_stock(self.store.suppliers, alloc.reserved_by_supplier)
             plan_id = self.store.next_id("plan")
-            waiting = self._waiting_orders(excluding_order_id=order.id)
+            waiting = self._waiting_orders(
+                excluding_order_id=order.id,
+                max_score=order.priority_score,
+            )
             explanation, _ = explain_plan(
                 order=order,
                 allocation=alloc,
@@ -449,12 +452,14 @@ class IncidentOrchestrator:
         )
         return plan
 
-    def _waiting_orders(self, excluding_order_id: str) -> list[Order]:
-        """Return active orders sorted by priority score for trade-off explanations."""
+    def _waiting_orders(self, excluding_order_id: str, max_score: int) -> list[Order]:
+        """Return lower-or-equal priority queued orders for trade-off explanations."""
         others = [
             o
             for o in self.store.orders.values()
-            if o.id != excluding_order_id and o.status in {"new", "awaiting_approval", "blocked"}
+            if o.id != excluding_order_id
+            and o.status in {"new", "awaiting_approval"}
+            and o.priority_score <= max_score
         ]
         others.sort(key=lambda o: o.priority_score, reverse=True)
         return others
@@ -497,6 +502,7 @@ class IncidentOrchestrator:
             "suppliers": [s.model_dump() for s in self.store.suppliers.values()],
             "hazards": [h.model_dump() for h in self.store.hazards.values()],
             "plans": [p.model_dump() for p in self.store.plans.values()],
+            "events": [e.model_dump() for e in self.get_events()],
             "graph": {
                 "nodes": [n.model_dump() for n in self.store.nodes.values()],
                 "edges": [e.model_dump(by_alias=True) for e in self.store.edges],
