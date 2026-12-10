@@ -28,7 +28,7 @@
 
 body {
   margin: 0;
-  font-family: "Inter", "Segoe UI", system-ui, sans-serif;
+  font-family: "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif;
   background-color: var(--bg-page);
   color: var(--text-primary);
   line-height: 1.5;
@@ -38,7 +38,7 @@ body {
 .app-shell {
   max-width: 1360px;
   margin: 0 auto;
-  padding: 16px;
+  padding: 0 16px 20px;
 }
 
 .skip-link {
@@ -56,51 +56,62 @@ body {
   left: 16px;
 }
 
-.top-bar {
+.navbar {
+  background: linear-gradient(180deg, #0F3D3E 0%, #0A0F14 100%);
+  color: #EADCC8;
+  border-radius: 0 0 10px 10px;
+  padding: 16px 20px;
+  margin-bottom: 18px;
+  box-shadow: 0 3px 10px rgba(10, 15, 20, 0.16);
+}
+
+.navbar-inner {
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
-  gap: 12px;
-  border-bottom: 1px solid var(--border-subtle);
-  padding-bottom: 12px;
-  margin-bottom: 16px;
+  gap: 14px;
 }
 
-.top-bar h1 {
-  margin: 0 0 2px;
-  font-size: 1.35rem;
-  color: var(--ink-dark);
+.brand-block h1 {
+  margin: 0 0 4px;
+  font-size: 2rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+  color: #EADCC8;
 }
 
 .subtitle {
   margin: 0;
-  color: var(--teal-deep);
-  font-size: 0.875rem;
+  color: #7FB3B8;
+  font-size: 0.9rem;
+  max-width: 760px;
 }
 
 .top-nav {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
 }
 
 .nav-btn {
-  border: 1px solid var(--border-subtle);
-  background: linear-gradient(180deg, #ffffff 0%, #f4ece0 100%);
-  color: var(--ink-dark);
+  border: 1px solid #2E6F73;
+  background: rgba(234, 220, 200, 0.1);
+  color: #EADCC8;
   border-radius: var(--pill-radius);
-  padding: 8px 18px;
+  padding: 9px 18px;
   font-size: 0.875rem;
   font-weight: 600;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7), 0 1px 3px rgba(10, 15, 20, 0.12);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
   cursor: pointer;
 }
 
 .nav-btn.active {
-  background: linear-gradient(180deg, #2E6F73 0%, #0F3D3E 100%);
-  color: var(--accent-contrast);
-  border-color: var(--teal-deep);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 2px 6px rgba(10, 15, 20, 0.22);
+  background: linear-gradient(180deg, #7FB3B8 0%, #2E6F73 100%);
+  color: #0A0F14;
+  border-color: #7FB3B8;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.4), 0 2px 6px rgba(10, 15, 20, 0.35);
 }
 
 .dashboard-grid {
@@ -195,6 +206,41 @@ body {
   border-radius: var(--radius);
   overflow: hidden;
   margin-bottom: 12px;
+  touch-action: none;
+}
+
+.svg-wrap.pannable {
+  cursor: grab;
+}
+
+.svg-wrap.dragging {
+  cursor: grabbing;
+}
+
+.map-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.zoom-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.btn-compact {
+  padding: 4px 12px;
+  font-size: 0.85rem;
+}
+
+.zoom-readout {
+  min-width: 44px;
+  text-align: center;
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--teal-deep);
 }
 
 .musi-svg {

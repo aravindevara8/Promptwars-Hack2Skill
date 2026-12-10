@@ -1,3 +1,5 @@
+import { useRef, useState } from "react";
+
 const LAT_MIN = 17.32;
 const LAT_MAX = 17.455;
 const LNG_MIN = 78.32;
@@ -5,6 +7,9 @@ const LNG_MAX = 78.57;
 const WIDTH = 760;
 const HEIGHT = 400;
 const PAD = 28;
+const MIN_ZOOM = 1;
+const MAX_ZOOM = 3;
+const ZOOM_STEP = 0.25;
 
 function project(lat, lng) {
   const x = PAD + ((lng - LNG_MIN) / (LNG_MAX - LNG_MIN)) * (WIDTH - PAD * 2);
@@ -21,7 +26,23 @@ function buildRoutePairs(route) {
   return pairs;
 }
 
+function clampPan(pan, nextZoom) {
+  const vw = WIDTH / nextZoom;
+  const vh = HEIGHT / nextZoom;
+  const maxX = Math.max(0, WIDTH - vw);
+  const maxY = Math.max(0, HEIGHT - vh);
+  return {
+    x: Math.min(maxX, Math.max(0, pan.x)),
+    y: Math.min(maxY, Math.max(0, pan.y)),
+  };
+}
+
 export default function MusiMap({ graph, hazards, activePlan, vehicles, suppliers }) {
+  const [zoom, setZoom] = useState(1);
+  const [pan, setPan] = useState({ x: 0, y: 0 });
+  const [dragging, setDragging] = useState(false);
+  const dragOriginRef = useRef(null);
+
   const nodes = graph?.nodes || [];
   const edges = graph?.edges || [];
   const nodeById = Object.fromEntries(nodes.map((n) => [n.id, n]));
@@ -53,22 +74,116 @@ export default function MusiMap({ graph, hazards, activePlan, vehicles, supplier
     })
     .join(" ");
 
+  function applyZoom(targetZoom) {
+    const clamped = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Math.round(targetZoom * 100) / 100));
+    const prevW = WIDTH / zoom;
+    const prevH = HEIGHT / zoom;
+    const nextW = WIDTH / clamped;
+    const nextH = HEIGHT / clamped;
+    const centerX = pan.x + prevW / 2;
+    const centerY = pan.y + prevH / 2;
+    setZoom(clamped);
+    setPan(clampPan({ x: centerX - nextW / 2, y: centerY - nextH / 2 }, clamped));
+  }
+
+  function handleResetZoom() {
+    setZoom(1);
+    setPan({ x: 0, y: 0 });
+  }
+
+  function handlePointerDown(event) {
+    if (zoom <= 1) return;
+    setDragging(true);
+    dragOriginRef.current = {
+      clientX: event.clientX,
+      clientY: event.clientY,
+      startPan: pan,
+      rectWidth: event.currentTarget.getBoundingClientRect().width || WIDTH,
+      rectHeight: event.currentTarget.getBoundingClientRect().height || HEIGHT,
+    };
+  }
+
+  function handlePointerMove(event) {
+    if (!dragging || !dragOriginRef.current) return;
+    const { clientX, clientY, startPan, rectWidth, rectHeight } = dragOriginRef.current;
+    const vw = WIDTH / zoom;
+    const vh = HEIGHT / zoom;
+    const dx = ((event.clientX - clientX) / rectWidth) * vw;
+    const dy = ((event.clientY - clientY) / rectHeight) * vh;
+    setPan(clampPan({ x: startPan.x - dx, y: startPan.y - dy }, zoom));
+  }
+
+  function handlePointerEnd() {
+    setDragging(false);
+    dragOriginRef.current = null;
+  }
+
+  function handleWheel(event) {
+    event.preventDefault();
+    const delta = event.deltaY < 0 ? ZOOM_STEP : -ZOOM_STEP;
+    applyZoom(zoom + delta);
+  }
+
+  const vw = WIDTH / zoom;
+  const vh = HEIGHT / zoom;
+
   return (
     <section className="panel" aria-labelledby="map-heading">
       <div className="panel-header">
         <h2 id="map-heading">Example Network Map: Musi River Concept (Simulated)</h2>
-        <span className="legend-row" aria-label="Map legend">
-          <span className="legend-item"><span className="swatch swatch-route" /> Safe route</span>
-          <span className="legend-item"><span className="swatch swatch-prev" /> Prior route</span>
-          <span className="legend-item"><span className="swatch swatch-hazard" /> Flooded / blocked</span>
-        </span>
+        <div className="map-toolbar">
+          <div className="zoom-controls" role="group" aria-label="Map zoom controls">
+            <button
+              type="button"
+              className="btn-secondary btn-compact"
+              aria-label="Zoom out map"
+              disabled={zoom <= MIN_ZOOM}
+              onClick={() => applyZoom(zoom - ZOOM_STEP)}
+            >
+              -
+            </button>
+            <span className="zoom-readout" aria-live="polite">
+              {Math.round(zoom * 100)}%
+            </span>
+            <button
+              type="button"
+              className="btn-secondary btn-compact"
+              aria-label="Zoom in map"
+              disabled={zoom >= MAX_ZOOM}
+              onClick={() => applyZoom(zoom + ZOOM_STEP)}
+            >
+              +
+            </button>
+            <button
+              type="button"
+              className="btn-secondary btn-compact"
+              aria-label="Reset map zoom"
+              disabled={zoom === 1 && pan.x === 0 && pan.y === 0}
+              onClick={handleResetZoom}
+            >
+              Reset
+            </button>
+          </div>
+          <span className="legend-row" aria-label="Map legend">
+            <span className="legend-item"><span className="swatch swatch-route" /> Safe route</span>
+            <span className="legend-item"><span className="swatch swatch-prev" /> Prior route</span>
+            <span className="legend-item"><span className="swatch swatch-hazard" /> Flooded / blocked</span>
+          </span>
+        </div>
       </div>
 
-      <div className="svg-wrap">
+      <div
+        className={`svg-wrap ${zoom > 1 ? "pannable" : ""} ${dragging ? "dragging" : ""}`}
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerEnd}
+        onPointerLeave={handlePointerEnd}
+        onWheel={handleWheel}
+      >
         <svg
-          viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
+          viewBox={`${pan.x} ${pan.y} ${vw} ${vh}`}
           role="img"
-          aria-label="Hyderabad Musi River road network with active flood zones, suppliers, vehicles, and safe delivery routes"
+          aria-label="Example network map based on Hyderabad Musi River road geometry with active flood zones, suppliers, vehicles, and safe delivery routes"
           className="musi-svg"
         >
           <rect x="0" y="0" width={WIDTH} height={HEIGHT} fill="#faf7f2" />
@@ -177,8 +292,8 @@ export default function MusiMap({ graph, hazards, activePlan, vehicles, supplier
                     strokeWidth="1"
                   />
                 )}
-                {(node.kind !== "junction" || isDestination) && (
-                  <text x="7" y="3" fontSize="9.5" fill="#0A0F14">
+                {(node.kind !== "junction" || isDestination || zoom >= 1.5) && (
+                  <text x="7" y="3" fontSize={zoom >= 1.75 ? "7.5" : "9.5"} fill="#0A0F14">
                     {node.name.replace(" (Simulated)", "")}
                   </text>
                 )}
@@ -224,7 +339,7 @@ export default function MusiMap({ graph, hazards, activePlan, vehicles, supplier
                 ))}
               </ul>
             ) : (
-              <p className="muted">No active flood zones. All 70 Musi road segments passable.</p>
+              <p className="muted">No active flood zones. All 70 road segments passable.</p>
             )}
           </div>
           <div>

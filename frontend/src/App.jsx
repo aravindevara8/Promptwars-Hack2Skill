@@ -11,40 +11,43 @@ export default function App() {
       <a href="#main-content" className="skip-link">
         Skip to main content
       </a>
-      <header className="top-bar">
-        <div>
-          <h1>Flood Disaster Management</h1>
-          <p className="subtitle">
-            Autonomous relief logistics platform. Example scenario modeled on historical Hyderabad
-            Musi River flood data (vehicles, suppliers, and flood triggers are simulated).
-          </p>
+      <header className="navbar" role="banner">
+        <div className="navbar-inner">
+          <div className="brand-block">
+            <h1>Flood Disaster Management</h1>
+            <p className="subtitle">
+              Autonomous emergency supply coordination. Example scenario modeled on historical
+              Hyderabad Musi River flood data (vehicles, suppliers, and flood triggers are
+              simulated).
+            </p>
+          </div>
+          <nav className="top-nav" aria-label="Primary navigation">
+            <button
+              type="button"
+              className={`nav-btn ${page === "dashboard" ? "active" : ""}`}
+              aria-current={page === "dashboard" ? "page" : undefined}
+              onClick={() => setPage("dashboard")}
+            >
+              Dashboard
+            </button>
+            <button
+              type="button"
+              className={`nav-btn ${page === "privacy" ? "active" : ""}`}
+              aria-current={page === "privacy" ? "page" : undefined}
+              onClick={() => setPage("privacy")}
+            >
+              Privacy Policy
+            </button>
+            <button
+              type="button"
+              className={`nav-btn ${page === "terms" ? "active" : ""}`}
+              aria-current={page === "terms" ? "page" : undefined}
+              onClick={() => setPage("terms")}
+            >
+              Terms
+            </button>
+          </nav>
         </div>
-        <nav className="top-nav" aria-label="Primary navigation">
-          <button
-            type="button"
-            className={`nav-btn ${page === "dashboard" ? "active" : ""}`}
-            aria-current={page === "dashboard" ? "page" : undefined}
-            onClick={() => setPage("dashboard")}
-          >
-            Dashboard
-          </button>
-          <button
-            type="button"
-            className={`nav-btn ${page === "privacy" ? "active" : ""}`}
-            aria-current={page === "privacy" ? "page" : undefined}
-            onClick={() => setPage("privacy")}
-          >
-            Privacy Policy
-          </button>
-          <button
-            type="button"
-            className={`nav-btn ${page === "terms" ? "active" : ""}`}
-            aria-current={page === "terms" ? "page" : undefined}
-            onClick={() => setPage("terms")}
-          >
-            Terms
-          </button>
-        </nav>
       </header>
 
       {page === "dashboard" && <HomePage />}
